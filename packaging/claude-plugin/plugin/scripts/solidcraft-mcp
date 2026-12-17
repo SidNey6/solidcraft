@@ -1,0 +1,69 @@
+#!/bin/bash
+# Starts SolidCraft's MCP server (`solidcraft-cli mcp`) for Claude.
+#
+# Finds the CLI in this order:
+#   1. $SOLIDCRAFT_CLI
+#   2. the installed app (macOS: SolidCraft.app in /Applications or ~/Applications)
+#   3. solidcraft-cli on PATH (also Homebrew's and ~/.local/bin, which apps started from the
+#      Dock or Finder do not have on PATH)
+#   4. uvx solidcraft (downloads the CLI once, from SolidCraft's GitHub releases)
+#
+# The server's default mode bridges to the open SolidCraft window when the app allows it
+# (Preferences > Assistant > Agents through MCP > Let AI agents connect), so you watch Claude
+# model; otherwise it models headless. Extra arguments go to `solidcraft-cli mcp` unchanged,
+# and so does $SOLIDCRAFT_MCP_ARGS (for example "--headless" or "--connect 127.0.0.1:7878").
+#
+# Claude may save and export into $SOLIDCRAFT_WORKSPACE (default: ~/Documents/SolidCraft Claude),
+# next to the folder of the design it opened and its own scratch folder. Nothing else.
+# Only messages for people go to stderr: stdout is the MCP connection.
+
+set -u
+
+say() { printf 'solidcraft plugin: %s\n' "$*" >&2; }
+
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.cargo/bin"
+export PATH
+
+cli=""
+if [ -n "${SOLIDCRAFT_CLI:-}" ]; then
+  if [ -x "$SOLIDCRAFT_CLI" ]; then
+    cli="$SOLIDCRAFT_CLI"
+  else
+    say "SOLIDCRAFT_CLI is set to '$SOLIDCRAFT_CLI', which is not a program; looking elsewhere."
+  fi
+fi
+if [ -z "$cli" ]; then
+  for candidate in \
+    "/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli" \
+    "$HOME/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli"; do
+    if [ -x "$candidate" ]; then
+      cli="$candidate"
+      break
+    fi
+  done
+fi
+if [ -z "$cli" ] && command -v solidcraft-cli >/dev/null 2>&1; then
+  cli="$(command -v solidcraft-cli)"
+fi
+
+workspace="${SOLIDCRAFT_WORKSPACE:-$HOME/Documents/SolidCraft Claude}"
+if ! mkdir -p "$workspace" 2>/dev/null; then
+  say "could not create the workspace folder '$workspace'; saving is limited to the server's own folders."
+fi
+
+# shellcheck disable=SC2206 # word splitting of SOLIDCRAFT_MCP_ARGS is intended
+extra=(${SOLIDCRAFT_MCP_ARGS:-})
+args=(mcp --allow-path "$workspace" "${extra[@]+"${extra[@]}"}" "$@")
+
+if [ -n "$cli" ]; then
+  exec "$cli" "${args[@]}"
+fi
+if command -v uvx >/dev/null 2>&1; then
+  say "no SolidCraft app or solidcraft-cli found; starting it through uvx (the first start downloads it)."
+  exec uvx solidcraft "${args[@]}"
+fi
+
+say "SolidCraft was not found. Install the app from https://github.com/tangency-labs/solidcraft/releases"
+say "(SolidCraft.app into /Applications), or install uv (https://docs.astral.sh/uv/), then restart Claude."
+say "If solidcraft-cli is elsewhere, set SOLIDCRAFT_CLI to its full path."
+exit 1
