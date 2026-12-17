@@ -12,7 +12,8 @@ It is packaging only: everything it does goes through SolidCraft's MCP server
 
 | Part | What it is |
 |---|---|
-| `.mcp.json`, `scripts/solidcraft-mcp` | Starts `solidcraft-cli mcp`, finding the CLI in SolidCraft.app, on `PATH`, or through `uvx solidcraft`, and lets Claude save into one workspace folder |
+| `.mcp.json`, `scripts/solidcraft-mcp` | Two servers: `solidcraft` bridged to the open SolidCraft window (`mcp --connect`), `solidcraft-headless` without a window (`mcp --headless`, saving into one workspace folder). The launcher finds the CLI in SolidCraft.app, on `PATH`, or through `uvx solidcraft` |
+| `skills/solidcraft-live` | Tells Claude to work in the window first and to say plainly when it falls back to headless |
 | `skills/` | `solidcraft-modeling`, `-editing`, `-checking`, `-mechanisms`, `-sheetmetal` and `-reporting`, copied from `skills/` when the plugin is built |
 | `commands/` | `/solidcraft:model <part>`, `/solidcraft:edit <change>`, `/solidcraft:solidcraft-status` |
 
@@ -40,10 +41,21 @@ and the folder `solidcraft-claude-plugin/` (and its zip), a local marketplace fo
 
 ## Watch Claude model in the SolidCraft window
 
-By default the server bridges to the SolidCraft window that is open when the app allows it, so
-you see every step, like a person modelling: in SolidCraft, turn on **Preferences > Assistant >
-Agents through MCP > Let AI agents connect**. With the app closed (or the preference off), Claude
-models headless and you open the saved `.sc` file afterwards.
+Claude works in the open SolidCraft window, so you see every step and can undo it there. In
+SolidCraft, turn on **Preferences > Assistant > Agents through MCP > Let AI agents connect** (off
+after a new install) and keep the app open.
+
+Why not the CLI's automatic mode (`solidcraft-cli mcp` with no flag): Claude keeps a plugin's
+servers running across conversations, and the automatic mode stays headless for the rest of that
+run once a headless session has done any work, so a window opened later is never used. The
+`solidcraft` server is bridged instead (`--connect 127.0.0.1:PORT`): it connects on every call,
+so it reaches the window whenever the app is open, and answers `no SolidCraft app is listening`
+while it is not. Then the `solidcraft-live` skill has Claude say so with the fix, and use
+`solidcraft-headless` only when the work should go on without the window, saying that it does.
+
+Live, the app decides which files Claude may write: the design open in the window and the folder
+it is saved in. A new design has no file yet, so you save it once in the window (Cmd+S); after
+that Claude can save and export beside it.
 
 ## Settings
 
@@ -52,10 +64,12 @@ The launcher reads these environment variables (in Claude Code, set them in the 
 
 | Variable | Default | Effect |
 |---|---|---|
-| `SOLIDCRAFT_WORKSPACE` | `~/Documents/SolidCraft Claude` | The folder Claude may save and export into (created if missing), besides the open design's own folder |
+| `SOLIDCRAFT_WORKSPACE` | `~/Documents/SolidCraft Claude` | Headless: the folder Claude may save and export into (created if missing), besides the open design's own folder |
+| `SOLIDCRAFT_CONTROL_PORT` | the running app's port, else 27878 | Live: the port of the app's control channel |
 | `SOLIDCRAFT_CLI` | found automatically | Full path of `solidcraft-cli` |
-| `SOLIDCRAFT_MCP_ARGS` | none | More arguments for `solidcraft-cli mcp`, such as `--headless` or `--connect 127.0.0.1:7878` |
+| `SOLIDCRAFT_MCP_ARGS` | none | More arguments for `solidcraft-cli mcp`, for both servers, such as `--compact` |
 
 SolidCraft can also add itself to Claude without the plugin (**Help > Connect AI assistants…**,
-or `solidcraft-cli mcp setup`): that adds the server but not the skills or commands. Use one or
-the other, so Claude does not see two `solidcraft` servers.
+`solidcraft-cli mcp setup`, and on every start while **Preferences > Assistant > Add SolidCraft to
+AI apps** is on): that adds the server but not the skills or commands. With the plugin, untick that
+preference, so Claude does not see two `solidcraft` servers.

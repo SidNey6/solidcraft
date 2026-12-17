@@ -2,7 +2,11 @@
   "mcpServers": {
     "solidcraft": {
       "command": "/bin/bash",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/solidcraft-mcp"]
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/solidcraft-mcp", "live"]
+    },
+    "solidcraft-headless": {
+      "command": "/bin/bash",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/solidcraft-mcp", "headless"]
     }
   }
 }

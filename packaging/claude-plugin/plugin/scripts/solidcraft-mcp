@@ -1,6 +1,19 @@
 #!/bin/bash
 # Starts SolidCraft's MCP server (`solidcraft-cli mcp`) for Claude.
 #
+#   solidcraft-mcp live       the `solidcraft` server: drives the open SolidCraft window, so you
+#                             watch every step (bridged, `mcp --connect 127.0.0.1:PORT`)
+#   solidcraft-mcp headless   the `solidcraft-headless` server: models without a window
+#                             (`mcp --headless`); Claude uses it only when the window can't be
+#                             reached, and says so
+#
+# Why two servers and not the CLI's own automatic mode: Claude keeps a plugin's servers running
+# across conversations. The automatic mode decides once, at the first call, and a session that
+# started headless stays headless for as long as Claude runs. The live server instead connects on
+# every call, so it reaches the window whenever SolidCraft is open with
+# Preferences > Assistant > Agents through MCP > "Let AI agents connect" turned on, however the
+# two were started.
+#
 # Finds the CLI in this order:
 #   1. $SOLIDCRAFT_CLI
 #   2. the installed app (macOS: SolidCraft.app in /Applications or ~/Applications)
@@ -8,18 +21,28 @@
 #      Dock or Finder do not have on PATH)
 #   4. uvx solidcraft (downloads the CLI once, from SolidCraft's GitHub releases)
 #
-# The server's default mode bridges to the open SolidCraft window when the app allows it
-# (Preferences > Assistant > Agents through MCP > Let AI agents connect), so you watch Claude
-# model; otherwise it models headless. Extra arguments go to `solidcraft-cli mcp` unchanged,
-# and so does $SOLIDCRAFT_MCP_ARGS (for example "--headless" or "--connect 127.0.0.1:7878").
+# The live server's port: $SOLIDCRAFT_CONTROL_PORT, else the port the running app wrote to its
+# control folder (current.port), else 27878, the app's default.
 #
-# Claude may save and export into $SOLIDCRAFT_WORKSPACE (default: ~/Documents/SolidCraft Claude),
-# next to the folder of the design it opened and its own scratch folder. Nothing else.
+# Headless, Claude may save and export into $SOLIDCRAFT_WORKSPACE (default:
+# ~/Documents/SolidCraft Claude), next to the folder of the design it opened and its own scratch
+# folder. Live, the app decides: Claude works on the design open in the window and may save beside
+# it; the app's own Save dialogs are never limited.
+#
+# Extra arguments go to `solidcraft-cli mcp` unchanged, and so does $SOLIDCRAFT_MCP_ARGS.
 # Only messages for people go to stderr: stdout is the MCP connection.
 
 set -u
 
 say() { printf 'solidcraft plugin: %s\n' "$*" >&2; }
+
+mode="live"
+case "${1:-}" in
+  live | headless)
+    mode="$1"
+    shift
+    ;;
+esac
 
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.cargo/bin"
 export PATH
@@ -46,14 +69,45 @@ if [ -z "$cli" ] && command -v solidcraft-cli >/dev/null 2>&1; then
   cli="$(command -v solidcraft-cli)"
 fi
 
-workspace="${SOLIDCRAFT_WORKSPACE:-$HOME/Documents/SolidCraft Claude}"
-if ! mkdir -p "$workspace" 2>/dev/null; then
-  say "could not create the workspace folder '$workspace'; saving is limited to the server's own folders."
+# The folder where the app writes its control token and current.port (docs/control-protocol.md).
+control_dir() {
+  if [ -n "${SOLIDCRAFT_CONTROL_DIR:-}" ]; then
+    printf '%s' "$SOLIDCRAFT_CONTROL_DIR"
+  elif [ "$(uname -s)" = "Darwin" ]; then
+    printf '%s' "$HOME/Library/Application Support/SolidCraft/control"
+  else
+    printf '%s' "${XDG_DATA_HOME:-$HOME/.local/share}/solidcraft/control"
+  fi
+}
+
+is_port() { case "$1" in '' | *[!0-9]*) return 1 ;; esac; [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+
+if [ "$mode" = "live" ]; then
+  port="${SOLIDCRAFT_CONTROL_PORT:-}"
+  if ! is_port "$port"; then
+    port="$(head -c 16 "$(control_dir)/current.port" 2>/dev/null | tr -dc '0-9')"
+  fi
+  if ! is_port "$port"; then
+    port=27878
+  fi
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    say "SolidCraft is open and lets agents connect (port $port): Claude models live in its window."
+  else
+    say "SolidCraft is not reachable on port $port yet. Open it and turn on Preferences > Assistant >"
+    say "Agents through MCP > Let AI agents connect; the next tool call connects."
+  fi
+  base=(mcp --connect "127.0.0.1:$port")
+else
+  workspace="${SOLIDCRAFT_WORKSPACE:-$HOME/Documents/SolidCraft Claude}"
+  if ! mkdir -p "$workspace" 2>/dev/null; then
+    say "could not create the workspace folder '$workspace'; saving is limited to the server's own folders."
+  fi
+  base=(mcp --headless --allow-path "$workspace")
 fi
 
 # shellcheck disable=SC2206 # word splitting of SOLIDCRAFT_MCP_ARGS is intended
 extra=(${SOLIDCRAFT_MCP_ARGS:-})
-args=(mcp --allow-path "$workspace" "${extra[@]+"${extra[@]}"}" "$@")
+args=("${base[@]}" "${extra[@]+"${extra[@]}"}" "$@")
 
 if [ -n "$cli" ]; then
   exec "$cli" "${args[@]}"

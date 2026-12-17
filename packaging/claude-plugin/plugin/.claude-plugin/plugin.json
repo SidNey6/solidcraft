@@ -1,7 +1,7 @@
 {
   "name": "solidcraft",
-  "version": "0.1.0",
-  "description": "Lets Claude model, change, check and export SolidCraft designs: SolidCraft's MCP server plus its modelling skills. Works headless or live in the open SolidCraft window.",
+  "version": "0.2.0",
+  "description": "Lets Claude model, change, check and export SolidCraft designs live in the open SolidCraft window (headless only as a fallback): SolidCraft's MCP server plus its modelling skills.",
   "author": { "name": "SolidCraft contributors" },
   "homepage": "https://github.com/tangency-labs/solidcraft/blob/main/docs/mcp.md",
   "repository": "https://github.com/tangency-labs/solidcraft",
