@@ -1022,6 +1022,12 @@ With faces left open, only a feature clear of the opening comes off (`clear_of`)
 is open and it stands on no open face, so it is still filled by the wall of its own sides and the
 face it stands on is kept. A feature on an open face leaves the refusal as it was.
 
+An inward shell of a body with closed cavities is taken shell by shell
+(`offset_executive/by_shell.rs`): the outer shell's solid shelled by itself, a skin round each
+cavity, and the cavities emptied last. A body of several solids with a cavity in any of them is
+first taken apart (`solids_apart`), each solid shelled so on its own and the results united: the
+wall is measured inside the material, so one solid's does not depend on another.
+
 On a closed spline extrusion, a blind bore parallel to the rulings can break through the wall
 at its seam. The edge above the bore floor belongs to the spline and the bore; both uses of
 the edge below the floor belong to the spline alone. When the inward parallel of the old ruling
