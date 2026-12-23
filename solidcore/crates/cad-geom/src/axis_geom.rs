@@ -93,6 +93,41 @@ pub fn cone_radius_within(
     far.max(0.0) * half_angle.det_tan()
 }
 
+/// The stretch of the axis through `on_axis` along `axis` (any length but zero) beside the points
+/// `points`: from where the least of them is level to where the most is ([`span_along_axis`]),
+/// each end `margin` further out. A point's nearest point on the axis is level with it, so the
+/// nearest points of the axis and of any shape those points bound lie on this stretch, where
+/// the shape reaches no more than `margin` past them along the axis. `None` for no points, an
+/// `axis` with no direction, or an end that isn't finite.
+#[must_use]
+pub fn stretch_beside(points: &[Vec3], on_axis: Vec3, axis: Vec3, margin: f64) -> Option<[Vec3; 2]> {
+    let unit = axis.normalized()?;
+    let [lo, hi] = span_along_axis(points, on_axis, unit)?;
+    let ends = [on_axis + unit * (lo - margin), on_axis + unit * (hi + margin)];
+    ends.iter().all(|e| e.is_finite()).then_some(ends)
+}
+
+/// The point of `points` farthest from the axis through `on_axis` along `axis` (any length but
+/// zero), measured square to it: the distance, the point on the axis level with it, and the
+/// point. An axis runs on for ever, so this is how far the points reach out from it. `None` for
+/// no points, an `axis` with no direction, or a point that isn't finite.
+#[must_use]
+pub fn farthest_from_axis(points: impl IntoIterator<Item = Vec3>, on_axis: Vec3, axis: Vec3) -> Option<(f64, Vec3, Vec3)> {
+    let unit = axis.normalized()?;
+    let mut farthest: Option<(f64, Vec3, Vec3)> = None;
+    for p in points {
+        let foot = on_axis + unit * (p - on_axis).dot(unit);
+        let d = p.dist(foot);
+        if !d.is_finite() {
+            return None;
+        }
+        if farthest.is_none_or(|(best, ..)| d > best) {
+            farthest = Some((d, foot, p));
+        }
+    }
+    farthest
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,5 +276,27 @@ mod tests {
             let width = cone_radius_within(apex, axis, 0.3, on, min, max);
             assert_eq!(width.to_bits(), (far * 0.3_f64.det_tan()).to_bits());
         }
+    }
+
+    /// The stretch beside a box a million millimetres up the Z axis reaches from its bottom to
+    /// its top, each a margin further, and holds the foot of its far corner (#37731).
+    #[test]
+    fn the_stretch_of_an_axis_beside_points_far_out_holds_their_feet() {
+        let points = [Vec3::new(0.0, 0.0, 1_000_000.0), Vec3::new(3.0, 4.0, 1_000_005.0)];
+        let [a, b] = stretch_beside(&points, Vec3::ZERO, Vec3::new(0.0, 0.0, 2.0), 1.0).unwrap();
+        assert_eq!((a, b), (Vec3::new(0.0, 0.0, 999_999.0), Vec3::new(0.0, 0.0, 1_000_006.0)));
+        assert!(stretch_beside(&[], Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0), 1.0).is_none());
+        assert!(stretch_beside(&points, Vec3::ZERO, Vec3::ZERO, 1.0).is_none());
+    }
+
+    /// The farthest point is the one farthest out from the axis, however far along it the others
+    /// lie, and its foot is level with it.
+    #[test]
+    fn the_farthest_point_from_an_axis_is_measured_square_to_it() {
+        let points = [Vec3::new(1.0, 0.0, -1_000_000.0), Vec3::new(3.0, 4.0, 7.0), Vec3::new(0.0, 2.0, 50.0)];
+        let (d, foot, p) = farthest_from_axis(points, Vec3::new(0.0, 0.0, 2.0), Vec3::new(0.0, 0.0, -3.0)).unwrap();
+        assert_eq!((d, foot, p), (5.0, Vec3::new(0.0, 0.0, 7.0), Vec3::new(3.0, 4.0, 7.0)));
+        assert!(farthest_from_axis([], Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)).is_none());
+        assert!(farthest_from_axis([Vec3::new(f64::NAN, 0.0, 0.0)], Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)).is_none());
     }
 }

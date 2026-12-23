@@ -4762,6 +4762,34 @@ fn measure_origin_planes_axes_and_points() {
     }
 }
 
+/// An axis runs on for ever: a corner far up it is measured square to it, not to the end it is
+/// drawn to (#37731), and a cylinder that touches it is 0 away on its exact wall and rim, not
+/// on the display mesh's chords (#37732). Its farthest point is the one farthest out from it.
+#[test]
+fn measure_an_axis_as_a_line_that_runs_on() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"corner": [0, 0, 1_000_000], "length": 3, "width": 4, "height": 5, "body_name": "Plate"}));
+    let corner = json!({"type": "vertex", "body": "Plate", "point": [3, 4, 1_000_005]});
+    for items in [json!([{"type": "axis", "name": "Z"}, corner]), json!([corner, {"type": "axis", "name": "Z"}])] {
+        let r = run(&mut s, "inspect.measure", json!({"items": items}));
+        assert!((r["min"].as_f64().unwrap() - 5.0).abs() < 1e-9, "{r}");
+        assert!((r["max"].as_f64().unwrap() - 5.0).abs() < 1e-9, "{r}");
+    }
+    let mut s = Session::default();
+    run(&mut s, "solid.cylinder", json!({"base": [6, 8, 2], "height": 10, "radius": 10, "body_name": "Roll"}));
+    for item in [json!({"type": "edge", "body": "Roll", "point": [16, 8, 2]}), json!({"type": "face", "body": "Roll", "point": [16, 8, 5]})] {
+        let r = run(&mut s, "inspect.measure", json!({"items": [{"type": "axis", "name": "Z"}, item]}));
+        assert!(r["min"].as_f64().unwrap().abs() < 1e-6, "{r}");
+        assert!((r["center_distance"].as_f64().unwrap() - 10.0).abs() < 1e-9, "{r}");
+        assert!(r["closest_note"].is_null(), "{r}");
+        assert!(r["max"].as_f64().unwrap() <= 20.0 + 1e-6, "{r}");
+    }
+    let mut s = Session::default();
+    run(&mut s, "solid.cylinder", json!({"base": [6, 8, 2], "height": 10, "radius": 2, "body_name": "Roll"}));
+    let r = run(&mut s, "inspect.measure", json!({"items": [{"type": "axis", "name": "Z"}, {"type": "face", "body": "Roll", "point": [8, 8, 5]}]}));
+    assert!((r["min"].as_f64().unwrap() - 8.0).abs() < 1e-6, "{r}");
+}
+
 #[test]
 fn measure_items() {
     let mut s = Session::default();

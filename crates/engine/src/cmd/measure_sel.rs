@@ -915,6 +915,28 @@ fn triangle_set(item: &Item) -> TriangleSet {
     TriangleSet::new(&Mesh { positions, triangles, ..Mesh::default() })
 }
 
+/// An axis item, which runs on for ever, made the stretch of the axis beside `other`
+/// ([`cad_geom::axis_geom::stretch_beside`]): the nearest points of the two lie on it, and it is
+/// measured on `other`'s exact edges or faces as a sketch line is. The margin past `other`'s
+/// display mesh covers the chord error of its curved edges and faces. Returns the point of
+/// `other` farthest out from the axis: the distance, the point on the axis and the point on
+/// `other`. `None`, leaving the axis as it is, where `other` has no points.
+fn beside_axis(axis: &mut Item, other: &Item) -> Option<(f64, Vec3, Vec3)> {
+    let (Geo::Points(drawn), Some(dir)) = (&axis.geo, axis.dir) else { return None };
+    let origin = *drawn.first()?;
+    let points: Vec<Vec3> = match &other.geo {
+        Geo::Points(p) => p.clone(),
+        Geo::Tris(t) => t.iter().flatten().copied().collect(),
+    };
+    let [lo, hi] = cad_geom::axis_geom::span_along_axis(&points, origin, dir)?;
+    let [start, end] = cad_geom::axis_geom::stretch_beside(&points, origin, dir, 1.0 + 0.01 * (hi - lo))?;
+    let far = cad_geom::axis_geom::farthest_from_axis(points, origin, dir)?;
+    axis.geo = Geo::Points(vec![start, end]);
+    axis.shape = Shape::Line { a: start, b: end };
+    axis.exact = Some(Exact::Segment { start, end });
+    Some(far)
+}
+
 /// Closest pair of points between two items: triangles against triangles, so faces that cross
 /// meet and an edge of one face can come nearest an edge of the other.
 fn closest(a: &Item, b: &Item) -> Option<(Vec3, Vec3)> {
@@ -952,6 +974,12 @@ fn exact_closest(st: &solidcraft_doc::ModelState, a: &Item, b: &Item) -> std::re
         // A vertex or point and a curved face: the face's exact surface as it is trimmed (#16262).
         (Some(Exact::Faces { body: x, faces }), Some(Exact::Point(p))) => point_closest(*p, body(x)?, Members::Faces(faces)).map(swap),
         (Some(Exact::Point(p)), Some(Exact::Faces { body: y, faces })) => point_closest(*p, body(y)?, Members::Faces(faces)),
+        (Some(Exact::Segment { start, end }), Some(Exact::Edges { body: y, edges })) => {
+            segment_closest(*start, *end, body(y)?, Members::Edges(edges))
+        }
+        (Some(Exact::Edges { body: x, edges }), Some(Exact::Segment { start, end })) => {
+            segment_closest(*start, *end, body(x)?, Members::Edges(edges)).map(swap)
+        }
         (Some(Exact::Segment { start, end }), Some(Exact::Faces { body: y, faces })) => {
             segment_closest(*start, *end, body(y)?, Members::Faces(faces))
         }
@@ -1145,6 +1173,16 @@ pub(crate) fn measure_items(s: &Session, items: &Value) -> Result<Value> {
             (None, None) => bad(cmd, "an item can't be measured (pick vertices, edges, faces, bodies, sketch curves or profiles)"),
         })?);
     }
+    // An axis runs on for ever (#37731, #37732): against an item that ends, it is measured as the
+    // stretch of it beside that item, on the item's exact geometry where it has some, and its
+    // farthest point is the one farthest out from the axis, not one near an end it is drawn to.
+    let datum_at = |i: usize| matches!(sels.get(i), Some(Sel::Plane { .. } | Sel::Axis { .. }));
+    let axis_at = |i: usize| matches!(sels.get(i), Some(Sel::Axis { .. }));
+    let axis_far = match described.as_mut_slice() {
+        [a, b] if axis_at(0) && !datum_at(1) => beside_axis(a, b),
+        [a, b] if axis_at(1) && !datum_at(0) => beside_axis(b, a).map(|(d, p, q)| (d, q, p)),
+        _ => None,
+    };
     let mut out =
         MeasuredItems { items: described.iter().map(|d| d.json.as_object().cloned().unwrap_or_default()).collect(), ..MeasuredItems::default() };
     if described.len() > 2 {
@@ -1270,7 +1308,7 @@ pub(crate) fn measure_items(s: &Session, items: &Value) -> Result<Value> {
             (true, false) if is_plane(0) => farthest_from_datum_plane(&world, a, b),
             _ => None,
         };
-        let (far, max) = match off_plane {
+        let (far, max) = match off_plane.or(axis_far) {
             Some((d, p, q)) => (Some((p, q)), Some(d)),
             None => (far, max),
         };
